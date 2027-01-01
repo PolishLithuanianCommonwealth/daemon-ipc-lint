@@ -59,13 +59,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         description="Static privilege-boundary linter for C, Go, and Python local daemons and socket services.",
     )
     parser.add_argument("target", help="Source file or directory to audit")
+    parser.add_argument("--exclude", action="append", default=[], metavar="GLOB", help="Exclude relative paths matching GLOB")
     parser.add_argument("--format", choices=["text", "json", "sarif"], default="text")
     parser.add_argument("--fail-on", choices=["none", "low", "medium", "high", "critical"], default="none")
     args = parser.parse_args(argv)
 
     target_path = Path(args.target)
     try:
-        findings = scan_target(target_path)
+        findings = scan_target(target_path, excludes=args.exclude)
     except FileNotFoundError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

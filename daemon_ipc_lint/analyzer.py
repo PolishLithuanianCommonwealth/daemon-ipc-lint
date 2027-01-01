@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 from dataclasses import asdict, dataclass
@@ -58,6 +59,7 @@ _CONFINEMENT_GUARD_RE = re.compile(
 )
 
 _C_WRITE_OPEN_RE = re.compile(r"\bopen(?:at)?\s*\(([^;\n]*(?:O_WRONLY|O_RDWR|O_CREAT|O_TRUNC)[^;\n]*)\)")
+_C_UNCHECKED_SETUID_RE = re.compile(r"^\s*(?:setuid|seteuid|setgid|setegid|setreuid|setresuid|setgroups)\s*\([^;\n]+\)\s*;", re.MULTILINE)
 _GO_WRITE_FILE_RE = re.compile(r"\bos\.(?:WriteFile|Create|OpenFile)\s*\(([^)\n]+)\)")
 
 
@@ -118,6 +120,20 @@ def scan_file(path: Path, base: Path) -> List[LintFinding]:
                         remediation="Include O_NOFOLLOW (and prefer openat with O_NOFOLLOW | O_CLOEXEC on pinned directory descriptors).",
                     )
                 )
+        for match in _C_UNCHECKED_SETUID_RE.finditer(text):
+            ln = _line_no(text, match.start())
+            out.append(
+                LintFinding(
+                    rule_id="DIPC006",
+                    severity="critical",
+                    cwe="CWE-273",
+                    file=rel,
+                    line=ln,
+                    title="Privilege-drop syscall (set*uid/set*gid/setgroups) return value ignored",
+                    evidence=_line_text(lines, ln),
+                    remediation="Check the return code of every setgroups/setgid/setuid call and abort immediately if dropping privileges fails.",
+                )
+            )
     elif ext == ".go":
         for match in _GO_WRITE_FILE_RE.finditer(text):
             window = text[max(0, match.start() - 500) : match.end() + 200]
@@ -200,11 +216,14 @@ def scan_file(path: Path, base: Path) -> List[LintFinding]:
     return out
 
 
-def scan_target(target: Path) -> List[LintFinding]:
+def scan_target(target: Path, excludes: Sequence[str] = ()) -> List[LintFinding]:
     if not target.exists():
         raise FileNotFoundError(f"Path not found: {target}")
     findings: List[LintFinding] = []
     for src in iter_source_files(target):
+        rel = src.resolve().relative_to(target.resolve()).as_posix() if target.is_dir() else src.name
+        if any(fnmatch.fnmatch(rel, pat) for pat in excludes):
+            continue
         findings.extend(scan_file(src, target))
     findings.sort(key=lambda f: (-SEVERITY_RANK.get(f.severity, 0), f.file, f.line, f.rule_id))
     return findings

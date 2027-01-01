@@ -14,7 +14,9 @@ class TestDaemonIpcLint(unittest.TestCase):
             (root / "agent.c").write_text(
                 '#include <sys/socket.h>\n'
                 '#include <fcntl.h>\n'
+                '#include <unistd.h>\n'
                 'void run_helper(char *user_target) {\n'
+                '  setuid(1000);\n'
                 '  umask(0);\n'
                 '  int s = socket(AF_UNIX, SOCK_STREAM, 0);\n'
                 '  int fd = open("/var/lib/agent/state", O_WRONLY | O_CREAT, 0600);\n'
@@ -41,6 +43,9 @@ class TestDaemonIpcLint(unittest.TestCase):
             self.assertIn("DIPC003", ids)
             self.assertIn("DIPC004", ids)
             self.assertIn("DIPC005", ids)
+            self.assertIn("DIPC006", ids)
+            filtered = scan_target(root, excludes=["*.c"])
+            self.assertNotIn("DIPC006", {f.rule_id for f in filtered})
 
     def test_hardened_patterns_do_not_trigger(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
